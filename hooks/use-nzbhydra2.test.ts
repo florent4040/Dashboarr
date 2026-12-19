@@ -29,9 +29,9 @@ function page(n: number, prefix: string, offset = 0): Page {
   };
 }
 
-function options(query = "dune", enabled = true) {
+function options(query = "dune", enabled = true, torrent?: boolean) {
   useNzbhydra2SearchPages(
-    { query, cat: "2000", indexers: ["a"], server: { minsize: 10 }, enabled },
+    { query, cat: "2000", indexers: ["a"], server: { minsize: 10 }, enabled, torrent },
     "hydra-1",
   );
   return jest.mocked(useInfiniteQuery).mock.calls.at(-1)![0] as unknown as {
@@ -86,8 +86,20 @@ it("passes offset, limit 100, server filters and the abort signal", async () => 
     signal,
   );
   expect(opts.queryKey).toEqual([
-    "nzbhydra2", "hydra-1", "searchPages", "dune", "2000", ["a"], { minsize: 10 },
+    "nzbhydra2", "hydra-1", "searchPages", "dune", "2000", ["a"], { minsize: 10 }, false,
   ]);
+});
+
+it("forwards torrent to the search and keys the cache on it", async () => {
+  const signal = new AbortController().signal;
+  const opts = options("dune", true, true);
+  await opts.queryFn({ pageParam: 0, signal });
+  expect(searchNzbhydra2Page).toHaveBeenLastCalledWith(
+    expect.objectContaining({ query: "dune", torrent: true }),
+    "hydra-1",
+    signal,
+  );
+  expect(opts.queryKey.at(-1)).toBe(true);
 });
 
 it("stays idle for queries under two characters or when disabled", () => {

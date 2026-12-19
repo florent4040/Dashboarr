@@ -1,4 +1,9 @@
-import { hydraAttr, hydraBytes, hydraHolder } from "@/lib/nzbhydra2-normalize";
+import {
+  hydraAttr,
+  hydraBytes,
+  hydraHolder,
+  hydraTorrentInfo,
+} from "@/lib/nzbhydra2-normalize";
 import type { Nzbhydra2SearchItem } from "@/lib/types";
 
 // Pure client-side filtering, sorting and duplicate grouping for the native
@@ -23,6 +28,11 @@ export interface HydraRow {
   downloadUrl?: string;
   infoUrl?: string;
   pubMs?: number;
+  // Torznab results only (see hydraTorrentInfo); absent on usenet rows.
+  torrent?: boolean;
+  seeders?: number;
+  leechers?: number;
+  magnetUrl?: string;
 }
 
 export interface HydraClientFilters {
@@ -111,6 +121,19 @@ export function toHydraRow(
   const ageDays =
     pubMs === undefined ? undefined : Math.max(0, Math.floor((nowMs - pubMs) / DAY_MS));
 
+  // Torrent fields are only set on torznab rows, so usenet rows keep their
+  // exact shape.
+  const t = hydraTorrentInfo(item);
+  const torrentFields: Pick<HydraRow, "torrent" | "seeders" | "leechers" | "magnetUrl"> =
+    t.torrent
+      ? {
+          torrent: true,
+          ...(t.seeders !== undefined && { seeders: t.seeders }),
+          ...(t.leechers !== undefined && { leechers: t.leechers }),
+          ...(t.magnetUrl !== undefined && { magnetUrl: t.magnetUrl }),
+        }
+      : {};
+
   return {
     id: item.guid || item.id || downloadUrl || item.title || "",
     title: item.title ?? "Unknown release",
@@ -127,6 +150,7 @@ export function toHydraRow(
     downloadUrl,
     infoUrl,
     pubMs,
+    ...torrentFields,
   };
 }
 

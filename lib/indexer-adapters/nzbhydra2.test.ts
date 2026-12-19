@@ -129,4 +129,41 @@ describe("nzbhydra2ToUnified", () => {
       protocol: "usenet",
     });
   });
+  it("maps a torznab item to a torrent release with its swarm and magnet", () => {
+    const release = nzbhydra2ToUnified({
+      ...ITEM,
+      enclosure: {
+        "@attributes": {
+          url: "http://hydra:5076/getnzb/api/1234?apikey=abc",
+          length: "1610612736",
+          type: "application/x-bittorrent",
+        },
+      },
+      attr: [
+        { "@attributes": { name: "hydraIndexerName", value: "MyTracker" } },
+        { "@attributes": { name: "seeders", value: "7" } },
+        { "@attributes": { name: "peers", value: "9" } },
+        { "@attributes": { name: "magneturl", value: "magnet:?xt=urn:btih:abc" } },
+      ],
+    });
+    expect(release).toMatchObject({
+      id: "MyTracker:5032704754818772909",
+      protocol: "torrent",
+      seeders: 7,
+      leechers: 2,
+      magnetUrl: "magnet:?xt=urn:btih:abc",
+      downloadUrl: "http://hydra:5076/getnzb/api/1234?apikey=abc",
+      sizeBytes: 1610612736,
+    });
+  });
+
+  it("ignores swarm attrs on a usenet item", () => {
+    const release = nzbhydra2ToUnified({
+      ...ITEM,
+      attr: [{ "@attributes": { name: "seeders", value: "7" } }],
+    });
+    expect(release.protocol).toBe("usenet");
+    expect(release.seeders).toBeUndefined();
+    expect(release.magnetUrl).toBeUndefined();
+  });
 });

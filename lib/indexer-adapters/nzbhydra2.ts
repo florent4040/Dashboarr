@@ -2,7 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 
 import { searchNzbhydra2 } from "@/services/nzbhydra2-api";
 import { useInstanceTarget } from "@/hooks/use-instance-target";
-import { hydraAttr, hydraBytes, hydraHolder } from "@/lib/nzbhydra2-normalize";
+import {
+  hydraAttr,
+  hydraBytes,
+  hydraHolder,
+  hydraTorrentInfo,
+} from "@/lib/nzbhydra2-normalize";
 import { Nzbhydra2GrabFlow } from "@/components/indexers/nzbhydra2-grab-flow";
 import type {
   IndexerSearchAdapter,
@@ -34,6 +39,8 @@ export function nzbhydra2ToUnified(item: Nzbhydra2SearchItem): UnifiedRelease {
     (u): u is string => typeof u === "string" && HTTP_URL.test(u),
   );
 
+  const torrent = hydraTorrentInfo(item);
+
   return {
     id: `${indexer}:${key}`,
     title: item.title ?? "Unknown release",
@@ -43,10 +50,14 @@ export function nzbhydra2ToUnified(item: Nzbhydra2SearchItem): UnifiedRelease {
     sizeBytes:
       hydraBytes(hydraHolder(item.enclosure)?.length) ||
       hydraBytes(hydraAttr(item, "size")),
-    // Usenet has no swarm. Leaving seeders/leechers undefined is load-bearing:
-    // ReleaseCard renders the S:/L: columns whenever they are defined, so a 0
-    // here would print "S:0 L:0" on every row.
-    protocol: "usenet",
+    // Torznab results (served by /torznab/api) carry the swarm attrs. Usenet
+    // has no swarm: leaving seeders/leechers undefined there is load-bearing,
+    // since ReleaseCard renders the S:/L: columns whenever they are defined and
+    // a 0 would print "S:0 L:0" on every usenet row.
+    protocol: torrent.torrent ? "torrent" : "usenet",
+    seeders: torrent.torrent ? torrent.seeders : undefined,
+    leechers: torrent.torrent ? torrent.leechers : undefined,
+    magnetUrl: torrent.torrent ? torrent.magnetUrl : undefined,
     downloadUrl,
     infoUrl,
     // No `grab`. That field is Prowlarr's server-side POST /search payload

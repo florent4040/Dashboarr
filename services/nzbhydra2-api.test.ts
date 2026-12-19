@@ -184,6 +184,26 @@ describe("searchNzbhydra2", () => {
     expect(options.instanceId).toBe("inst-1");
   });
 
+  it("searches the torznab mount with the same params when torrent is set", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({ query: "the expanse", cat: "5000" }, "inst-1");
+    await searchNzbhydra2({ query: "the expanse", cat: "5000", torrent: true }, "inst-1");
+    expect(call(0).path).toBe("/api");
+    // /api never selects torznab indexers, so torrents need /torznab/api.
+    expect(call(1).path).toBe("/torznab/api");
+    expect(call(1).options.params).toEqual(call(0).options.params);
+    expect("torrent" in call(1).options.params).toBe(false);
+    expect(call(1).options.instanceId).toBe("inst-1");
+    expect(call(1).options.timeout).toBe(call(0).options.timeout);
+  });
+
+  it("pages the torznab mount too", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2Page({ query: "x", offset: 100, torrent: true });
+    expect(call().path).toBe("/torznab/api");
+    expect(call().options.params.offset).toBe(100);
+  });
+
   it("scopes to an indexer by NAME — `indexers=` does not take ids", async () => {
     mockRequest.mockResolvedValue({ channel: { item: [] } });
     await searchNzbhydra2({ query: "x", indexers: ["NZBGeek", "DrunkenSlug"] });

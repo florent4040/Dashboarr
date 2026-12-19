@@ -110,6 +110,59 @@ describe("toHydraRow", () => {
   });
 });
 
+describe("toHydraRow torrent fields", () => {
+  it("adds swarm fields and the magnet link on a torznab row", () => {
+    const r = toHydraRow(
+      {
+        title: "x",
+        guid: "t1",
+        enclosure: { "@attributes": { url: "http://e", type: "application/x-bittorrent" } },
+        attr: [
+          { "@attributes": { name: "hydraIndexerName", value: "MyTracker" } },
+          { "@attributes": { name: "seeders", value: "15" } },
+          { "@attributes": { name: "peers", value: "18" } },
+          { "@attributes": { name: "grabs", value: "100" } },
+          { "@attributes": { name: "magneturl", value: "magnet:?xt=urn:btih:abc" } },
+        ],
+      },
+      NOW,
+    );
+    expect(r).toMatchObject({
+      indexer: "MyTracker",
+      grabs: 100,
+      torrent: true,
+      seeders: 15,
+      leechers: 3,
+      magnetUrl: "magnet:?xt=urn:btih:abc",
+    });
+  });
+
+  it("omits absent torrent attrs instead of setting them to undefined", () => {
+    const r = toHydraRow(
+      { title: "x", enclosure: { attributes: { type: "application/x-bittorrent" } } },
+      NOW,
+    );
+    expect(r.torrent).toBe(true);
+    expect("seeders" in r).toBe(false);
+    expect("leechers" in r).toBe(false);
+    expect("magnetUrl" in r).toBe(false);
+  });
+
+  it("leaves usenet rows without any torrent key", () => {
+    const r = toHydraRow(
+      {
+        title: "x",
+        enclosure: { "@attributes": { url: "http://e", type: "application/x-nzb" } },
+        attr: [{ "@attributes": { name: "seeders", value: "5" } }],
+      },
+      NOW,
+    );
+    for (const key of ["torrent", "seeders", "leechers", "magnetUrl"]) {
+      expect(key in r).toBe(false);
+    }
+  });
+});
+
 describe("applyHydraFilters", () => {
   const rows: HydraRow[] = [
     row({ id: "a", title: "Movie.2024.1080p.x264-GRP", grabs: 10, group: "alt.binaries.hdtv", poster: "bob", password: false, ageDays: 2, category: "Movies HD", sizeBytes: 2000 * MB }),

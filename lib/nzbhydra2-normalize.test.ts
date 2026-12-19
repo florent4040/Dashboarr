@@ -5,6 +5,7 @@ import {
   hydraBytes,
   hydraDownloadStatusMeta,
   hydraStateMeta,
+  hydraTorrentInfo,
   hydraVipInfo,
   isStatsApiGated,
   parseHydraTimestamp,
@@ -284,5 +285,85 @@ describe("isStatsApiGated", () => {
 
   it("tolerates a non-HttpError throwable", () => {
     expect(isStatsApiGated(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("hydraTorrentInfo", () => {
+  const torznab: Nzbhydra2SearchItem = {
+    title: "Some.Movie.2024.1080p",
+    enclosure: {
+      "@attributes": {
+        url: "http://hydra/getnzb/api/1?apikey=x",
+        type: "application/x-bittorrent",
+      },
+    },
+    attr: [
+      { "@attributes": { name: "seeders", value: "12" } },
+      { "@attributes": { name: "peers", value: "20" } },
+      { "@attributes": { name: "magneturl", value: "magnet:?xt=urn:btih:abc" } },
+    ],
+  };
+
+  it("reads a full torznab item, deriving leechers from peers", () => {
+    expect(hydraTorrentInfo(torznab)).toEqual({
+      torrent: true,
+      seeders: 12,
+      leechers: 8,
+      magnetUrl: "magnet:?xt=urn:btih:abc",
+    });
+  });
+
+  it("prefers an explicit leechers attr and reads the native-build spelling", () => {
+    const info = hydraTorrentInfo({
+      enclosure: { attributes: { type: "Application/X-BitTorrent" } },
+      attr: [
+        { attributes: { name: "seeders", value: 3 } },
+        { attributes: { name: "peers", value: 10 } },
+        { attributes: { name: "leechers", value: "5" } },
+      ],
+    });
+    expect(info).toEqual({ torrent: true, seeders: 3, leechers: 5 });
+  });
+
+  it("never reports negative leechers", () => {
+    const info = hydraTorrentInfo({
+      ...torznab,
+      attr: [
+        { "@attributes": { name: "seeders", value: "9" } },
+        { "@attributes": { name: "peers", value: "4" } },
+      ],
+    });
+    expect(info.leechers).toBe(0);
+  });
+
+  it("flags a usenet item as not a torrent", () => {
+    const info = hydraTorrentInfo({
+      enclosure: { "@attributes": { type: "application/x-nzb" } },
+      attr: [{ "@attributes": { name: "grabs", value: "4" } }],
+    });
+    expect(info.torrent).toBe(false);
+    expect(info.seeders).toBeUndefined();
+    expect(info.leechers).toBeUndefined();
+    expect(info.magnetUrl).toBeUndefined();
+  });
+
+  it("leaves absent or non-numeric attrs undefined", () => {
+    const info = hydraTorrentInfo({
+      enclosure: { "@attributes": { type: "application/x-bittorrent" } },
+      attr: [
+        { "@attributes": { name: "seeders", value: "n/a" } },
+        { "@attributes": { name: "peers", value: "7" } },
+      ],
+    });
+    expect(info).toEqual({ torrent: true });
+    expect(hydraTorrentInfo({}).torrent).toBe(false);
+  });
+
+  it("drops a magneturl that is not a magnet link", () => {
+    const info = hydraTorrentInfo({
+      ...torznab,
+      attr: [{ "@attributes": { name: "magneturl", value: "http://tracker/dl/1.torrent" } }],
+    });
+    expect(info.magnetUrl).toBeUndefined();
   });
 });

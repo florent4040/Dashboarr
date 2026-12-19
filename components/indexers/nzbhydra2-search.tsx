@@ -13,6 +13,9 @@ import { Nzbhydra2SearchFiltersSheet } from "@/components/indexers/nzbhydra2-sea
 import { Nzbhydra2ResultRow } from "@/components/indexers/nzbhydra2-result-row";
 import { Nzbhydra2BatchGrab } from "@/components/indexers/nzbhydra2-batch-grab";
 import { Nzbhydra2GrabFlow } from "@/components/indexers/nzbhydra2-grab-flow";
+import { Nzbhydra2TorrentBatchGrab } from "@/components/indexers/nzbhydra2-torrent-batch-grab";
+import { JackettGrabFlow } from "@/components/indexers/jackett-grab-flow";
+import { SegmentedControl, type SegmentOption } from "@/components/ui/segmented-control";
 import type { SearchScope } from "@/components/indexers/release-search";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useMultiSelect } from "@/hooks/use-multi-select";
@@ -42,6 +45,15 @@ import {
 } from "@/lib/indexer-adapters/nzbhydra2";
 import type { UnifiedRelease } from "@/lib/indexer-adapter";
 import type { Nzbhydra2SearchItem } from "@/lib/types";
+
+type SearchMode = "usenet" | "torrent";
+
+// Hydra serves its Torznab (torrent) indexers on a separate endpoint, so the
+// two protocols are searched one at a time.
+const MODE_OPTIONS: readonly SegmentOption<SearchMode>[] = [
+  { value: "usenet", label: "Usenet" },
+  { value: "torrent", label: "Torrent" },
+];
 
 // Age ascending = newest first; rows without a date go last.
 const DEFAULT_SORT: HydraSort = { key: "age", descending: false };
@@ -92,6 +104,7 @@ export function Nzbhydra2Search({
   onClearScope?: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<SearchMode>("usenet");
   const debounced = useDebouncedValue(query.trim(), 300);
 
   const [selectedCat, setSelectedCat] = useState<string | undefined>(undefined);
@@ -136,6 +149,7 @@ export function Nzbhydra2Search({
     indexers: selectedIndexers.length > 0 ? selectedIndexers : undefined,
     server,
     enabled: true,
+    torrent: mode === "torrent",
   });
   const items = search.data;
 
@@ -186,11 +200,11 @@ export function Nzbhydra2Search({
     setSelecting(false);
   }, [clear]);
 
-  // A new query is a new result set: drop selection and opened groups.
+  // A new query (or protocol) is a new result set: drop selection and opened groups.
   useEffect(() => {
     exitSelection();
     setExpanded(new Set());
-  }, [debounced, exitSelection]);
+  }, [debounced, mode, exitSelection]);
 
   // What is on screen: each group's head plus the members of opened groups.
   // Selection works on this, so "All" never picks hidden duplicates.
@@ -220,9 +234,12 @@ export function Nzbhydra2Search({
             title: row.title,
             indexer: row.indexer,
             sizeBytes: row.sizeBytes,
-            protocol: "usenet",
+            protocol: row.torrent ? "torrent" : "usenet",
             downloadUrl: row.downloadUrl,
             infoUrl: row.infoUrl,
+            magnetUrl: row.magnetUrl,
+            seeders: row.seeders,
+            leechers: row.leechers,
           },
     );
   };
@@ -245,6 +262,17 @@ export function Nzbhydra2Search({
   const clearScope = () => {
     setSelectedIndexers([]);
     onClearScope?.();
+  };
+
+  // Categories and indexers differ per protocol, so a switch starts clean.
+  const handleMode = (next: SearchMode) => {
+    if (next === mode) return;
+    lightHaptic();
+    setMode(next);
+    handleCat(undefined);
+    clearScope();
+    exitSelection();
+    setBatchRows(null);
   };
 
   const activeFilters = countActiveFilters(filters);
@@ -299,6 +327,13 @@ export function Nzbhydra2Search({
           <Icon icon={X} size={12} color="#3b82f6" />
         </Pressable>
       )}
+
+      <SegmentedControl
+        options={MODE_OPTIONS}
+        value={mode}
+        onChange={handleMode}
+        className="mb-3"
+      />
 
       <View className="mb-3">
         <Nzbhydra2SearchOptions
@@ -429,7 +464,7 @@ export function Nzbhydra2Search({
       />
 
       <Nzbhydra2BatchGrab
-        rows={batchRows}
+        rows={mode === "usenet" ? batchRows : null}
         onClose={() => setBatchRows(null)}
         onDone={() => {
           setBatchRows(null);
@@ -437,7 +472,23 @@ export function Nzbhydra2Search({
         }}
       />
 
-      <Nzbhydra2GrabFlow release={pendingGrab} onClose={() => setPendingGrab(null)} />
+      <Nzbhydra2TorrentBatchGrab
+        rows={mode === "torrent" ? batchRows : null}
+        onClose={() => setBatchRows(null)}
+        onDone={() => {
+          setBatchRows(null);
+          exitSelection();
+        }}
+      />
+
+      <Nzbhydra2GrabFlow
+        release={pendingGrab?.protocol === "torrent" ? null : pendingGrab}
+        onClose={() => setPendingGrab(null)}
+      />
+      <JackettGrabFlow
+        release={pendingGrab?.protocol === "torrent" ? pendingGrab : null}
+        onClose={() => setPendingGrab(null)}
+      />
     </View>
   );
 }

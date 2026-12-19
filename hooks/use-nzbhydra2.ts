@@ -215,13 +215,15 @@ export function useNzbhydra2SearchPages(
     indexers?: string[];
     server: ReturnType<typeof buildHydraServerParams>;
     enabled: boolean;
+    // Search the torznab mount instead of the newznab one.
+    torrent?: boolean;
   },
   instanceId?: string,
 ) {
   const { instanceId: id, enabled } = useInstanceTarget("nzbhydra2", instanceId);
-  const { query, cat, indexers, server } = params;
+  const { query, cat, indexers, server, torrent } = params;
   return useInfiniteQuery({
-    queryKey: ["nzbhydra2", id, "searchPages", query, cat, indexers, server],
+    queryKey: ["nzbhydra2", id, "searchPages", query, cat, indexers, server, torrent ?? false],
     queryFn: ({ pageParam, signal }) =>
       searchNzbhydra2Page(
         {
@@ -231,6 +233,7 @@ export function useNzbhydra2SearchPages(
           offset: pageParam,
           limit: HYDRA_SEARCH_PAGE_SIZE,
           ...server,
+          torrent,
         },
         id ?? undefined,
         signal,

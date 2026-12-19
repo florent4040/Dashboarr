@@ -345,6 +345,49 @@ export function hydraAttr(
   return undefined;
 }
 
+export interface HydraTorrentInfo {
+  torrent: boolean;
+  seeders?: number;
+  leechers?: number;
+  magnetUrl?: string;
+}
+
+function finiteAttr(item: Nzbhydra2SearchItem, name: string): number | undefined {
+  const raw = hydraAttr(item, name);
+  if (raw === undefined) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * Torrent details of a /torznab/api result. Hydra serves torznab indexers with
+ * the same JSON shape as /api, but the enclosure type is
+ * "application/x-bittorrent" and the indexer's torznab attrs (seeders, peers,
+ * magneturl…) are passed through verbatim in `attr[]`.
+ *
+ * Torznab's `peers` counts seeders AND leechers, so leechers fall back to
+ * peers − seeders when the indexer sends no explicit `leechers` attr. A
+ * `magneturl` that is not an actual magnet link is dropped.
+ */
+export function hydraTorrentInfo(item: Nzbhydra2SearchItem): HydraTorrentInfo {
+  const type = hydraHolder(item.enclosure)?.type;
+  const torrent =
+    typeof type === "string" && type.toLowerCase().includes("bittorrent");
+  const seeders = finiteAttr(item, "seeders");
+  const peers = finiteAttr(item, "peers");
+  const leechers =
+    finiteAttr(item, "leechers") ??
+    (peers !== undefined && seeders !== undefined
+      ? Math.max(0, peers - seeders)
+      : undefined);
+  const magnet = hydraAttr(item, "magneturl");
+  const magnetUrl =
+    magnet !== undefined && magnet.toLowerCase().startsWith("magnet:")
+      ? magnet
+      : undefined;
+  return { torrent, seeders, leechers, magnetUrl };
+}
+
 /** The NZBHydra2 version string from a caps response, either spelling. */
 export function hydraCapsVersion(caps: Nzbhydra2Caps | undefined): string | undefined {
   return hydraHolder(caps?.server)?.appversion;

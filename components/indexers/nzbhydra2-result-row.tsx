@@ -75,6 +75,13 @@ export function Nzbhydra2ResultRow({
             {row.grabs !== undefined && (
               <Text className="text-zinc-500 text-xs">{row.grabs} grabs</Text>
             )}
+            {/* Torznab rows only: same S:/L: format as ReleaseCard. */}
+            {row.torrent && row.seeders !== undefined && (
+              <Text className="text-success text-xs">S:{row.seeders}</Text>
+            )}
+            {row.torrent && row.seeders !== undefined && row.leechers !== undefined && (
+              <Text className="text-danger text-xs">L:{row.leechers}</Text>
+            )}
             {groupCount !== undefined && (
               <Pressable
                 onPress={onToggleExpand}

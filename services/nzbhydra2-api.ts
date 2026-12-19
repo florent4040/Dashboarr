@@ -239,6 +239,10 @@ export interface Nzbhydra2SearchArgs {
   // Newznab age filters in days; only sent when > 0.
   minage?: number;
   maxage?: number;
+  // Torrent search: uses /torznab/api because /api never selects torznab
+  // indexers (IndexerForSearchSelector.checkTorznabOnlyUsedForTorrentOrInternalSearches).
+  // Same newznab JSON, params and apikey on both mounts (ExternalApi).
+  torrent?: boolean;
 }
 
 /**
@@ -309,7 +313,7 @@ function requestSearch(
   // identical query, which would defeat a pull-to-refresh or a deliberate
   // re-search. TanStack Query already dedupes and caches on our side.
 
-  return serviceRequest<unknown>("nzbhydra2", "/api", {
+  return serviceRequest<unknown>("nzbhydra2", args.torrent ? "/torznab/api" : "/api", {
     params,
     headers: { Accept: "application/json" },
     timeout: INTERACTIVE_SEARCH_TIMEOUT,
