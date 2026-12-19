@@ -13,8 +13,10 @@ const nativeBuildNumber = major * 10000 + minor * 100 + patch;
 // on the same device. Slug and EAS project stay shared so OTA channels still
 // route correctly (dev binaries pull the "development" channel via eas.json).
 const IS_DEV = process.env.APP_VARIANT === "development";
-const APP_NAME = IS_DEV ? "Dashboarr Dev" : "Dashboarr";
-const BUNDLE_ID = IS_DEV ? "com.dashboarr.app.dev" : "com.dashboarr.app";
+const IS_SIDELOAD = process.env.APP_VARIANT === "sideload";
+const STRIP_EXTRAS = IS_SIDELOAD && process.env.STRIP_EXTRAS === "1";
+const APP_NAME = IS_SIDELOAD ? "Floboarr" : IS_DEV ? "Dashboarr Dev" : "Dashboarr";
+const BUNDLE_ID = IS_SIDELOAD ? "com.florent4040.dashboarr" : IS_DEV ? "com.dashboarr.app.dev" : "com.dashboarr.app";
 const APP_SCHEME = IS_DEV ? "dashboarr-dev" : "dashboarr";
 // Shared container between the app and its iOS widget extension (#477): the app
 // writes the widget snapshot there, the widget reads it. Per variant, so the Dev
@@ -52,25 +54,47 @@ if (!HAS_GOOGLE_SERVICES) {
   );
 }
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
+const ICON_DIR = IS_SIDELOAD ? "./assets/nh" : "./assets";
+
+const STRIPPED_ENTITLEMENTS = [
+  "com.apple.developer.networking.wifi-info",
+  "com.apple.security.application-groups",
+];
+
+const strip = (c: ExpoConfig): ExpoConfig => ({
+  ...c,
+  plugins: c.plugins?.filter((p) => p !== "@bacons/apple-targets"),
+  ios: c.ios && {
+    ...c.ios,
+    entitlements:
+      c.ios.entitlements &&
+      Object.fromEntries(
+        Object.entries(c.ios.entitlements).filter(([k]) => !STRIPPED_ENTITLEMENTS.includes(k))
+      ),
+  },
+});
+
+const buildConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: APP_NAME,
   "owner": "dashboarr",
   slug: "dashboarr",
   version: pkg.version,
   orientation: "portrait",
-  icon: "./assets/icon.png",
+  icon: `${ICON_DIR}/icon.png`,
   userInterfaceStyle: "dark",
   // EAS Update — OTA JS/asset updates shipped via `eas update --branch <channel>`.
   // Binary and update must share the same runtimeVersion; bumping the native
   // `version` (or adding any native code) cuts a new runtime and requires a
   // fresh TestFlight / Play Store build.
-  updates: {
-    url: "https://u.expo.dev/2e40d2d5-f7c5-4c28-922c-40e2a5ab2a8c",
-    requestHeaders: {
-      "expo-channel-name": process.env.EAS_UPDATE_CHANNEL ?? "production",
-    },
-  },
+  updates: IS_SIDELOAD
+    ? { enabled: false }
+    : {
+        url: "https://u.expo.dev/2e40d2d5-f7c5-4c28-922c-40e2a5ab2a8c",
+        requestHeaders: {
+          "expo-channel-name": process.env.EAS_UPDATE_CHANNEL ?? "production",
+        },
+      },
   runtimeVersion: {
     policy: "fingerprint",
   },
@@ -80,9 +104,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // one takes whatever tint color they choose (#415). All three come from
     // scripts/generate-icon.js. Native assets: needs a new binary.
     icon: {
-      light: "./assets/icon.png",
-      dark: "./assets/icon-dark.png",
-      tinted: "./assets/icon-tinted.png",
+      light: `${ICON_DIR}/icon.png`,
+      dark: `${ICON_DIR}/icon-dark.png`,
+      tinted: `${ICON_DIR}/icon-tinted.png`,
     },
     supportsTablet: true,
     bundleIdentifier: BUNDLE_ID,
@@ -303,3 +327,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "@bacons/apple-targets",
   ],
 });
+
+export default (ctx: ConfigContext): ExpoConfig =>
+  STRIP_EXTRAS ? strip(buildConfig(ctx)) : buildConfig(ctx);
