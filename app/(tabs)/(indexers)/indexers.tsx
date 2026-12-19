@@ -15,6 +15,7 @@ import { Nzbhydra2IndexerList } from "@/components/indexers/nzbhydra2-indexer-li
 import { Nzbhydra2Stats } from "@/components/indexers/nzbhydra2-stats";
 import { Nzbhydra2History } from "@/components/indexers/nzbhydra2-history";
 import { ReleaseSearch } from "@/components/indexers/release-search";
+import { Nzbhydra2Search } from "@/components/indexers/nzbhydra2-search";
 import type { SearchScope } from "@/components/indexers/release-search";
 import { prowlarrIndexerAdapter } from "@/lib/indexer-adapters/prowlarr";
 import { jackettIndexerAdapter } from "@/lib/indexer-adapters/jackett";
@@ -49,6 +50,8 @@ interface IndexerSourceConfig {
   IndexerList: ComponentType<IndexerListProps>;
   Stats?: ComponentType;
   History?: ComponentType;
+  // Optional native search replacing ReleaseSearch (NZBHydra2 only).
+  Search?: typeof Nzbhydra2Search;
   // Prowlarr is the only *arr on this screen, so its System > Health banner is
   // opt-in here rather than a branch in the JSX.
   healthBanner?: ArrHealthServiceId;
@@ -77,6 +80,7 @@ const SOURCES: Record<IndexerSource, IndexerSourceConfig> = {
     IndexerList: Nzbhydra2IndexerList,
     Stats: Nzbhydra2Stats,
     History: Nzbhydra2History,
+    Search: Nzbhydra2Search,
   },
 };
 
@@ -211,7 +215,14 @@ function IndexersScreenInner() {
           }}
         />
       )}
-      {activeTab === "search" && (
+      {activeTab === "search" && config.Search && (
+        <config.Search
+          key={activeSource}
+          scope={searchScope}
+          onClearScope={() => setSearchScope(null)}
+        />
+      )}
+      {activeTab === "search" && !config.Search && (
         <ReleaseSearch
           key={activeSource}
           adapter={config.adapter}

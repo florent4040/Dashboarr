@@ -29,6 +29,7 @@ import {
   parseCapsResponse,
   parseSearchResponse,
   searchNzbhydra2,
+  searchNzbhydra2Page,
 } from "@/services/nzbhydra2-api";
 
 const mockRequest = serviceRequest as jest.Mock;
@@ -207,6 +208,58 @@ describe("searchNzbhydra2", () => {
     const { options } = call();
     expect(options.timeout).toBe(90_000);
     expect(options.signal).toBe(controller.signal);
+  });
+});
+
+describe("search size/age filters", () => {
+  it("sends minsize/maxsize (MB) and minage/maxage (days) only when > 0", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({ query: "x", minsize: 100, maxsize: 4000, minage: 0, maxage: 30 });
+    const params = call().options.params;
+    expect(params.minsize).toBe(100);
+    expect(params.maxsize).toBe(4000);
+    expect(params.maxage).toBe(30);
+    expect("minage" in params).toBe(false);
+  });
+});
+
+describe("searchNzbhydra2Page", () => {
+  it("returns items plus offset/total read from either attribute spelling", async () => {
+    mockRequest.mockResolvedValue({
+      channel: { response: { attributes: { offset: "100", total: "250" } }, item: { title: "a" } },
+    });
+    await expect(searchNzbhydra2Page({ query: "x", offset: 100 }, "inst-1")).resolves.toEqual({
+      items: [{ title: "a" }],
+      offset: 100,
+      total: 250,
+    });
+    expect(call().options.params.offset).toBe(100);
+  });
+
+  it("converts @attributes string offset/total and ignores NaN", async () => {
+    mockRequest.mockResolvedValueOnce({
+      channel: { response: { "@attributes": { offset: "50", total: "1234" } }, item: [] },
+    });
+    await expect(searchNzbhydra2Page({ query: "x" })).resolves.toEqual({ items: [], offset: 50, total: 1234 });
+    mockRequest.mockResolvedValueOnce({
+      channel: { response: { "@attributes": { offset: "abc", total: "n/a" } }, item: [] },
+    });
+    await expect(searchNzbhydra2Page({ query: "x" })).resolves.toEqual({
+      items: [],
+      offset: 0,
+      total: undefined,
+    });
+  });
+
+  it("defaults offset to 0 and total to undefined, and throws the 200 error envelope", async () => {
+    mockRequest.mockResolvedValueOnce({ channel: { item: [] } });
+    await expect(searchNzbhydra2Page({ query: "x" })).resolves.toEqual({
+      items: [],
+      offset: 0,
+      total: undefined,
+    });
+    mockRequest.mockResolvedValueOnce({ code: "100", description: "Wrong api key" });
+    await expect(searchNzbhydra2Page({ query: "x" })).rejects.toThrow("Wrong api key (code 100)");
   });
 });
 

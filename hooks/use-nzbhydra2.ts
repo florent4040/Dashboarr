@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   buildHistoryRequest,
   getCaps,
@@ -6,16 +10,19 @@ import {
   getIndexerStatuses,
   getSearchHistory,
   getStats,
+  searchNzbhydra2Page,
 } from "@/services/nzbhydra2-api";
 import { useInstanceTarget } from "@/hooks/use-instance-target";
 import { useServiceQuery } from "@/hooks/use-service-query";
 import { statsWindow } from "@/lib/nzbhydra2-normalize";
+import { hydraItemKey, type buildHydraServerParams } from "@/lib/nzbhydra2-search-filters";
 import { POLLING_INTERVALS } from "@/lib/constants";
 import type {
   Nzbhydra2DownloadHistoryRow,
   Nzbhydra2HistoryPage,
   Nzbhydra2HistoryRequest,
   Nzbhydra2SearchHistoryRow,
+  Nzbhydra2SearchItem,
   Nzbhydra2StatsRequest,
 } from "@/lib/types";
 
@@ -157,4 +164,84 @@ export function useNzbhydra2DownloadHistory(
     active,
     instanceId,
   );
+}
+
+const HYDRA_SEARCH_PAGE_SIZE = 100;
+
+type HydraSearchPage = Awaited<ReturnType<typeof searchNzbhydra2Page>>;
+
+/**
+ * Flattens loaded search pages into one list, keeping the first occurrence of
+ * each indexer + guid (falling back to id) pair. Items with neither guid nor id
+ * are always kept: there is nothing reliable to compare them on.
+ */
+export function flattenHydraSearchPages(
+  pages: readonly HydraSearchPage[],
+): Nzbhydra2SearchItem[] {
+  const seen = new Set<string>();
+  const out: Nzbhydra2SearchItem[] = [];
+  for (const page of pages) {
+    for (const item of page.items) {
+      const key = hydraItemKey(item);
+      if (key) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+      }
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+/**
+ * Next offset = number of items already loaded, counted locally. Hydra's echoed
+ * channel.response.offset is not trusted. A short page means the end.
+ */
+export function nextHydraSearchOffset(
+  lastPage: HydraSearchPage,
+  allPages: readonly HydraSearchPage[],
+): number | undefined {
+  if (lastPage.items.length < HYDRA_SEARCH_PAGE_SIZE) return undefined;
+  return allPages.reduce((sum, page) => sum + page.items.length, 0);
+}
+
+// Offset-paged newznab search for the native NZBHydra2 search tab. `select`
+// hands the screen a flat, de-duplicated list; the raw pages stay in the cache
+// so getNextPageParam still sees every page.
+export function useNzbhydra2SearchPages(
+  params: {
+    query: string;
+    cat?: string;
+    indexers?: string[];
+    server: ReturnType<typeof buildHydraServerParams>;
+    enabled: boolean;
+  },
+  instanceId?: string,
+) {
+  const { instanceId: id, enabled } = useInstanceTarget("nzbhydra2", instanceId);
+  const { query, cat, indexers, server } = params;
+  return useInfiniteQuery({
+    queryKey: ["nzbhydra2", id, "searchPages", query, cat, indexers, server],
+    queryFn: ({ pageParam, signal }) =>
+      searchNzbhydra2Page(
+        {
+          query,
+          cat,
+          indexers,
+          offset: pageParam,
+          limit: HYDRA_SEARCH_PAGE_SIZE,
+          ...server,
+        },
+        id ?? undefined,
+        signal,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: nextHydraSearchOffset,
+    select: (data: InfiniteData<HydraSearchPage, number>) =>
+      flattenHydraSearchPages(data.pages),
+    enabled: enabled && !!id && params.enabled && query.trim().length >= 2,
+    staleTime: 60_000,
+    gcTime: 300_000,
+    retry: false,
+  });
 }

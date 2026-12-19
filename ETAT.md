@@ -1,25 +1,24 @@
 # ETAT — Floboarr
 
-Version du fork : 1.25.4
+Version du fork : 1.25.5
 
 ## Fait
-- Phase 0 préparée :
-  - Variante `APP_VARIANT=sideload` dans `app.config.ts` : nom « Floboarr », bundle `com.florent4040.dashboarr`, updates désactivées, icônes `assets/nh/`.
-  - Option `STRIP_EXTRAS` : retire widget iOS, App Group et entitlement Wi‑Fi.
-  - Workflow `.github/workflows/ios-sideload.yml` : runner macos-26, Xcode 26.4.1, artifact `Floboarr-ipa`.
+- Variante sideload (`APP_VARIANT=sideload`) : nom Floboarr, bundle `com.flo.boarr`, icône F dans `assets/nh/`, mises à jour désactivées, option `STRIP_EXTRAS`.
+- Workflow `.github/workflows/ios-sideload.yml` : publie `Floboarr.ipa` en Release (prerelease `build-N`, téléchargement direct du .ipa) et un artifact zip de repli.
+- Phase 1 : recherche NZBHydra2 native : texte, arbre de catégories, indexeurs en multi-sélection, filtres serveur taille/âge plus filtres client en direct, tri, doublons groupés, lignes denses, sélection multiple et envoi groupé, pagination « Load more », états (chargement, vide, erreur).
 
 ## Non testé
-- Workflow jamais exécuté sur GitHub.
+- Workflow jamais exécuté.
+- Recherche jamais testée sur une instance NZBHydra2 réelle.
 
 ## Reste
-- Lancer build n°1 (`strip_extras=false`), installer via Feather.
-- Si refus ou plantage au lancement : build n°2 `strip_extras=true`, noter les fonctions perdues.
-- Ensuite phase 1 : recherche NZBHydra2 native.
+- Lancer le build, installer via Feather, retour d'usage.
+- Phase 2 (`/internalapi`) seulement si besoin.
 
 ## Décisions
-- Fork public, GPL-3.0.
-- `APP_SCHEME` reste « dashboarr » (conflit de deep links possible avec Dashboarr du store).
-- Xcode 26.4.1 choisi (26.4 absent du runner).
-- `scripts/` : icône du widget inchangée.
-- App renommée Floboarr (nom d'app uniquement ; bundle com.florent4040.dashboarr inchangé). 
-- Aucune mention d'outil d'IA dans les fichiers ajoutés par le fork (workflow, ETAT.md, config, icônes) ; les fichiers du dépôt d'origine sont laissés intacts.
+- `APP_SCHEME` reste « dashboarr ».
+- Filtres taille/âge envoyés au serveur (minsize/maxsize en Mo, minage/maxage en jours, confirmés dans le code NZBHydra2) et refiltrés côté client.
+- Attributs grabs, poster, group et password affichés seulement si l'indexeur les fournit ; un filtre n'exclut jamais une ligne sans cette donnée.
+- Sous-catégorie : envoi de la catégorie du parent au serveur (NZBHydra2 renvoie l'id du parent pour les sous-catégories) et filtre client sur le nom. Repli : si `useOriginalCategories` est activé sur NZBHydra2, choisir une sous-catégorie peut masquer des résultats ; le parent fonctionne toujours.
+- `hasMore` = page pleine (100 résultats).
+- Textes de l'écran en anglais, comme le reste de l'app.

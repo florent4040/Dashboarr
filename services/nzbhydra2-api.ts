@@ -1,7 +1,11 @@
 import { serviceRequest } from "@/lib/http-client";
 import { useConfigStore } from "@/store/config-store";
 import { INTERACTIVE_SEARCH_TIMEOUT } from "@/lib/constants";
-import { readHydraJsonError, readHydraXmlError } from "@/lib/nzbhydra2-normalize";
+import {
+  hydraHolder,
+  readHydraJsonError,
+  readHydraXmlError,
+} from "@/lib/nzbhydra2-normalize";
 import type {
   Nzbhydra2Caps,
   Nzbhydra2DownloadHistoryRow,
@@ -229,6 +233,12 @@ export interface Nzbhydra2SearchArgs {
   indexers?: string[];
   offset?: number;
   limit?: number;
+  // Newznab size filters in megabytes; only sent when > 0.
+  minsize?: number;
+  maxsize?: number;
+  // Newznab age filters in days; only sent when > 0.
+  minage?: number;
+  maxage?: number;
 }
 
 /**
@@ -247,6 +257,40 @@ export async function searchNzbhydra2(
   instanceId?: string,
   signal?: AbortSignal,
 ): Promise<Nzbhydra2SearchItem[]> {
+  return parseSearchResponse(await requestSearch(args, instanceId, signal));
+}
+
+/**
+ * Same request and error handling as searchNzbhydra2, plus the paging info
+ * from `channel.response` (total absent => undefined, offset absent => 0).
+ */
+export async function searchNzbhydra2Page(
+  args: Nzbhydra2SearchArgs,
+  instanceId?: string,
+  signal?: AbortSignal,
+): Promise<{ items: Nzbhydra2SearchItem[]; offset: number; total?: number }> {
+  const channel = parseSearchChannel(
+    await requestSearch(args, instanceId, signal),
+  );
+  const response = hydraHolder(channel.response);
+  return {
+    items: channelItems(channel),
+    offset: toFiniteNumber(response?.offset) ?? 0,
+    total: toFiniteNumber(response?.total),
+  };
+}
+
+function toFiniteNumber(value: string | number | undefined): number | undefined {
+  if (value === undefined || value === "") return undefined;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function requestSearch(
+  args: Nzbhydra2SearchArgs,
+  instanceId?: string,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const params: Record<string, string | number> = {
     t: args.type ?? "search",
     // `o` defaults to XML upstream, so this is required, not decorative.
@@ -257,19 +301,21 @@ export async function searchNzbhydra2(
   if (args.cat) params.cat = args.cat;
   if (args.indexers?.length) params.indexers = args.indexers.join(",");
   if (args.offset) params.offset = args.offset;
+  if (args.minsize && args.minsize > 0) params.minsize = args.minsize;
+  if (args.maxsize && args.maxsize > 0) params.maxsize = args.maxsize;
+  if (args.minage && args.minage > 0) params.minage = args.minage;
+  if (args.maxage && args.maxage > 0) params.maxage = args.maxage;
   // Deliberately NOT sending `cachetime`: it makes Hydra serve a cached
   // identical query, which would defeat a pull-to-refresh or a deliberate
   // re-search. TanStack Query already dedupes and caches on our side.
 
-  const raw = await serviceRequest<unknown>("nzbhydra2", "/api", {
+  return serviceRequest<unknown>("nzbhydra2", "/api", {
     params,
     headers: { Accept: "application/json" },
     timeout: INTERACTIVE_SEARCH_TIMEOUT,
     instanceId,
     signal,
   });
-
-  return parseSearchResponse(raw);
 }
 
 /**
@@ -285,11 +331,24 @@ export async function searchNzbhydra2(
  * empty-state copy acknowledges it instead.
  */
 export function parseSearchResponse(raw: unknown): Nzbhydra2SearchItem[] {
+  return channelItems(parseSearchChannel(raw));
+}
+
+type Nzbhydra2SearchChannel = NonNullable<Nzbhydra2SearchResponse["channel"]>;
+
+function channelItems(channel: Nzbhydra2SearchChannel): Nzbhydra2SearchItem[] {
+  const item = channel.item;
+  // Jackson can collapse a single-element list to a bare object, so a
+  // one-result search must decode like a ten-result one.
+  return Array.isArray(item) ? item : item ? [item] : [];
+}
+
+function parseSearchChannel(raw: unknown): Nzbhydra2SearchChannel {
   if (typeof raw === "string") {
     const xmlError = readHydraXmlError(raw);
     if (xmlError) throw new Error(xmlError);
     try {
-      return parseSearchResponse(JSON.parse(raw));
+      return parseSearchChannel(JSON.parse(raw));
     } catch (err) {
       if (err instanceof SyntaxError) {
         throw new Error(
@@ -306,12 +365,7 @@ export function parseSearchResponse(raw: unknown): Nzbhydra2SearchItem[] {
   }
 
   const channel = (raw as Nzbhydra2SearchResponse).channel;
-  if (channel) {
-    const item = channel.item;
-    // Jackson can collapse a single-element list to a bare object, so a
-    // one-result search must decode like a ten-result one.
-    return Array.isArray(item) ? item : item ? [item] : [];
-  }
+  if (channel) return channel;
 
   const jsonError = readHydraJsonError(raw);
   if (jsonError) throw new Error(jsonError);

@@ -16,7 +16,7 @@ const IS_DEV = process.env.APP_VARIANT === "development";
 const IS_SIDELOAD = process.env.APP_VARIANT === "sideload";
 const STRIP_EXTRAS = IS_SIDELOAD && process.env.STRIP_EXTRAS === "1";
 const APP_NAME = IS_SIDELOAD ? "Floboarr" : IS_DEV ? "Dashboarr Dev" : "Dashboarr";
-const BUNDLE_ID = IS_SIDELOAD ? "com.florent4040.dashboarr" : IS_DEV ? "com.dashboarr.app.dev" : "com.dashboarr.app";
+const BUNDLE_ID = IS_SIDELOAD ? "com.flo.boarr" : IS_DEV ? "com.dashboarr.app.dev" : "com.dashboarr.app";
 const APP_SCHEME = IS_DEV ? "dashboarr-dev" : "dashboarr";
 // Shared container between the app and its iOS widget extension (#477): the app
 // writes the widget snapshot there, the widget reads it. Per variant, so the Dev

@@ -1,0 +1,100 @@
+import { View, Text, Pressable } from "react-native";
+import { CheckCircle2, ChevronDown, ChevronUp, Circle } from "lucide-react-native";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Icon } from "@/components/ui/icon";
+import { formatBytes, formatReleaseAge } from "@/lib/utils";
+import type { HydraGroup, HydraRow } from "@/lib/nzbhydra2-search-filters";
+
+const HOUR_MS = 3_600_000;
+
+function ageLabel(row: HydraRow): string | undefined {
+  if (row.ageDays === undefined) return undefined;
+  const ageHours =
+    row.pubMs === undefined ? undefined : Math.max(0, (Date.now() - row.pubMs) / HOUR_MS);
+  return formatReleaseAge(row.ageDays, ageHours);
+}
+
+// Dense NZBHydra2 result row (same visual pattern as ReleaseCard). A duplicate
+// group head shows "×N" + a chevron; the parent renders the members itself
+// (with this component, without `group`) when `expanded` is true.
+export function Nzbhydra2ResultRow({
+  row,
+  group,
+  selected,
+  selecting,
+  expanded,
+  onPress,
+  onLongPress,
+  onToggleExpand,
+}: {
+  row: HydraRow;
+  group?: HydraGroup;
+  selected: boolean;
+  selecting: boolean;
+  expanded: boolean;
+  onPress: () => void;
+  onLongPress: () => void;
+  onToggleExpand: () => void;
+}) {
+  const source = [row.indexer, row.category].filter(Boolean).join(" · ");
+  const age = ageLabel(row);
+  const uploader = [row.group, row.poster].filter(Boolean).join(" · ");
+  const groupCount = group && group.count > 1 ? group.count : undefined;
+
+  return (
+    <Card
+      onPress={onPress}
+      onLongPress={onLongPress}
+      className={selected ? "border-primary" : ""}
+      accessibilityState={selecting ? { selected } : undefined}
+    >
+      <View className="flex-row items-start">
+        {selecting && (
+          <View className="mr-2 mt-0.5">
+            {selected ? (
+              <Icon icon={CheckCircle2} size={18} color="#3b82f6" />
+            ) : (
+              <Icon icon={Circle} size={18} color="#71717a" />
+            )}
+          </View>
+        )}
+        <View className="flex-1 min-w-0">
+          <Text className="text-zinc-200 text-sm" numberOfLines={2}>
+            {row.title}
+          </Text>
+          {/* Yoga: exactly one flex-1 min-w-0 child per meta row (see ReleaseCard, #314). */}
+          <View className="flex-row items-center gap-2 mt-1.5">
+            <Text className="text-zinc-500 text-xs flex-1 min-w-0" numberOfLines={1}>
+              {source}
+            </Text>
+            {row.sizeBytes > 0 && (
+              <Text className="text-zinc-500 text-xs">{formatBytes(row.sizeBytes)}</Text>
+            )}
+            {age !== undefined && <Text className="text-zinc-500 text-xs">{age}</Text>}
+            {row.grabs !== undefined && (
+              <Text className="text-zinc-500 text-xs">{row.grabs} grabs</Text>
+            )}
+            {groupCount !== undefined && (
+              <Pressable
+                onPress={onToggleExpand}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+                className="flex-row items-center gap-1 active:opacity-60"
+              >
+                <Badge label={`×${groupCount}`} />
+                <Icon icon={expanded ? ChevronUp : ChevronDown} size={16} color="#a1a1aa" />
+              </Pressable>
+            )}
+          </View>
+          {uploader.length > 0 && (
+            <Text className="text-zinc-500 text-xs mt-1" numberOfLines={1}>
+              {uploader}
+            </Text>
+          )}
+        </View>
+      </View>
+    </Card>
+  );
+}
