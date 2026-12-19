@@ -1,0 +1,81 @@
+name: iOS IPA non signé
+
+on:
+  workflow_dispatch:
+    inputs:
+      strip_extras:
+        description: "Retirer les extensions (widgets, etc.)"
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Sélection de Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.4.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.4.1.app
+          else
+            echo "Xcode_26.4.1 absent, Xcode par défaut utilisé"
+          fi
+          xcodebuild -version
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Prebuild iOS
+        env:
+          APP_VARIANT: sideload
+          STRIP_EXTRAS: ${{ inputs.strip_extras && '1' || '0' }}
+        run: pnpm exec expo prebuild --platform ios --clean --no-install
+
+      - name: Pods
+        working-directory: ios
+        run: pod install
+
+      - name: Archive sans signature
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d ios/*.xcworkspace 2>/dev/null | head -n 1 || true)
+          if [ -z "$WORKSPACE" ]; then
+            echo "::error::Aucun workspace trouvé dans ios/"
+            exit 1
+          fi
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Workspace: $WORKSPACE, scheme: $SCHEME"
+          xcodebuild archive \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/App.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Empaquetage IPA
+        run: |
+          set -euo pipefail
+          rm -rf Payload Floboarr.ipa
+          mkdir Payload
+          cp -R build/App.xcarchive/Products/Applications/*.app Payload/
+          zip -qry Floboarr.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Floboarr-ipa
+          path: Floboarr.ipa
+          retention-days: 14
+          if-no-files-found: error
