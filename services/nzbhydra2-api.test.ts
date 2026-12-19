@@ -231,6 +231,87 @@ describe("searchNzbhydra2", () => {
   });
 });
 
+describe("search by media ids", () => {
+  it("sends tvdbid, season and a free-text ep for t=tvsearch", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({
+      query: "the expanse",
+      type: "tvsearch",
+      tvdbid: " 280619 ",
+      season: 1,
+      ep: "5-7",
+    });
+    expect(call().options.params).toEqual({
+      t: "tvsearch",
+      o: "json",
+      q: "the expanse",
+      limit: 100,
+      tvdbid: "280619",
+      season: 1,
+      ep: "5-7",
+    });
+  });
+
+  it("sends season 0 (specials)", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({ query: "x", type: "tvsearch", season: 0 });
+    expect(call().options.params.season).toBe(0);
+  });
+
+  it("omits a negative or non-integer season", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({ query: "x", type: "tvsearch", season: -1 });
+    await searchNzbhydra2({ query: "x", type: "tvsearch", season: 1.5 });
+    expect("season" in call(0).options.params).toBe(false);
+    expect("season" in call(1).options.params).toBe(false);
+  });
+
+  it("omits empty or blank ids and ep", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({
+      query: "x",
+      type: "movie",
+      imdbid: "",
+      tmdbid: "  ",
+      tvdbid: "",
+      tvmazeid: " ",
+      rid: "",
+      ep: "  ",
+    });
+    expect(call().options.params).toEqual({ t: "movie", o: "json", q: "x", limit: 100 });
+  });
+
+  it("sends every id under its Hydra name — rid, never tvrageid", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({
+      query: "",
+      type: "tvsearch",
+      imdbid: "tt1234",
+      tmdbid: "42",
+      tvdbid: "7",
+      tvmazeid: "9",
+      rid: "11",
+    });
+    const params = call().options.params;
+    expect(params).toMatchObject({ imdbid: "tt1234", tmdbid: "42", tvdbid: "7", tvmazeid: "9", rid: "11" });
+    expect("tvrageid" in params).toBe(false);
+  });
+
+  it("omits q for an id-only search", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({ query: "", type: "movie", imdbid: "tt0111161" });
+    expect(call().options.params).toEqual({ t: "movie", o: "json", limit: 100, imdbid: "tt0111161" });
+  });
+
+  it("routes an id search with torrent set to /torznab/api without leaking `torrent`", async () => {
+    mockRequest.mockResolvedValue({ channel: { item: [] } });
+    await searchNzbhydra2({ query: "", type: "movie", tmdbid: "603", torrent: true });
+    expect(call().path).toBe("/torznab/api");
+    expect(call().options.params).toEqual({ t: "movie", o: "json", limit: 100, tmdbid: "603" });
+    expect("torrent" in call().options.params).toBe(false);
+  });
+});
+
 describe("search size/age filters", () => {
   it("sends minsize/maxsize (MB) and minage/maxage (days) only when > 0", async () => {
     mockRequest.mockResolvedValue({ channel: { item: [] } });

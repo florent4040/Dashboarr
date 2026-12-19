@@ -33,6 +33,12 @@ export interface HydraRow {
   seeders?: number;
   leechers?: number;
   magnetUrl?: string;
+  // Optional newznab attrs; each key is only present when the indexer sent it.
+  // Hydra emits one `language` attr per value, so every entry is collected.
+  language?: string[];
+  showtitle?: string;
+  season?: string;
+  episode?: string;
 }
 
 export interface HydraClientFilters {
@@ -50,7 +56,14 @@ export interface HydraClientFilters {
   maxAgeDays?: number;
 }
 
-export type HydraSortKey = "age" | "size" | "title" | "grabs" | "indexer";
+export type HydraSortKey =
+  | "age"
+  | "size"
+  | "title"
+  | "grabs"
+  | "indexer"
+  | "category"
+  | "details";
 
 export interface HydraSort {
   key: HydraSortKey;
@@ -96,6 +109,20 @@ function parsePassword(raw: string | undefined): boolean | undefined {
   return true;
 }
 
+/** Every non-empty value of a repeated newznab attr, trimmed, in item order. */
+function attrValues(item: Nzbhydra2SearchItem, name: string): string[] {
+  const out: string[] = [];
+  for (const entry of item.attr ?? []) {
+    const attrs = hydraHolder(entry);
+    if (!attrs || attrs.name !== name) continue;
+    const raw = attrs.value;
+    const value =
+      typeof raw === "number" ? String(raw) : typeof raw === "string" ? raw.trim() : "";
+    if (value.length > 0) out.push(value);
+  }
+  return out;
+}
+
 /**
  * Identity of one search result across loaded pages: guid (falling back to id)
  * paired with the indexer name, because a bare guid can repeat across indexers
@@ -134,6 +161,19 @@ export function toHydraRow(
         }
       : {};
 
+  // Optional attrs, also spread conditionally so rows without them keep
+  // their exact shape.
+  const language = attrValues(item, "language");
+  const showtitle = hydraAttr(item, "showtitle");
+  const season = hydraAttr(item, "season");
+  const episode = hydraAttr(item, "episode");
+  const extraFields: Pick<HydraRow, "language" | "showtitle" | "season" | "episode"> = {
+    ...(language.length > 0 && { language }),
+    ...(showtitle !== undefined && { showtitle }),
+    ...(season !== undefined && { season }),
+    ...(episode !== undefined && { episode }),
+  };
+
   return {
     id: item.guid || item.id || downloadUrl || item.title || "",
     title: item.title ?? "Unknown release",
@@ -151,6 +191,7 @@ export function toHydraRow(
     infoUrl,
     pubMs,
     ...torrentFields,
+    ...extraFields,
   };
 }
 
@@ -225,6 +266,10 @@ function sortValue(row: HydraRow, key: HydraSortKey): number | string | undefine
       return row.grabs;
     case "indexer":
       return row.indexer.toLowerCase();
+    case "category":
+      return row.category?.toLowerCase();
+    case "details":
+      return row.seeders ?? row.grabs;
   }
 }
 

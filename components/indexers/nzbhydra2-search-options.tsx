@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { View, Text, Pressable } from "react-native";
 import {
   Check,
@@ -42,6 +42,8 @@ export function Nzbhydra2SearchOptions({
   selectedIndexers,
   onIndexers,
   indexersGated,
+  indexerSection,
+  indexerSummary,
 }: {
   tree: HydraCategoryNode[];
   selectedCat: string | undefined;
@@ -51,6 +53,10 @@ export function Nzbhydra2SearchOptions({
   selectedIndexers: string[];
   onIndexers: (n: string[]) => void;
   indexersGated: boolean;
+  /** Replaces the whole built-in "Indexers" block when provided. */
+  indexerSection?: ReactNode;
+  /** Replaces the indexer part of the header subtitle. */
+  indexerSummary?: string;
 }) {
   const [expandedCats, setExpandedCats] = useState<Set<string>>(() =>
     parentsOf(selectedCat, selectedSub),
@@ -121,7 +127,7 @@ export function Nzbhydra2SearchOptions({
             Search options
           </Text>
           <Text className="text-zinc-500 text-xs" numberOfLines={1}>
-            {catLabel} · {indexerLabel}
+            {catLabel} · {indexerSummary ?? indexerLabel}
           </Text>
         </View>
       }
@@ -163,7 +169,9 @@ export function Nzbhydra2SearchOptions({
         </View>
       ) : null}
 
-      {showIndexers ? (
+      {indexerSection !== undefined ? (
+        indexerSection
+      ) : showIndexers ? (
         <View className="mt-3">
           <View className="flex-row items-center justify-between mb-1">
             <SectionLabel>Indexers</SectionLabel>

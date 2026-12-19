@@ -38,6 +38,8 @@ const SORT_OPTIONS: readonly { key: HydraSortKey; label: string }[] = [
   { key: "title", label: "Title" },
   { key: "grabs", label: "Grabs" },
   { key: "indexer", label: "Indexer" },
+  { key: "category", label: "Category" },
+  { key: "details", label: "Details" },
 ];
 
 const DIRECTION_OPTIONS: readonly SegmentOption<DirectionKey>[] = [

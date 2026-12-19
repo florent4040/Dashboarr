@@ -288,3 +288,93 @@ describe("buildHydraServerParams", () => {
     ).toEqual({});
   });
 });
+
+describe("toHydraRow optional attrs", () => {
+  const base: Nzbhydra2SearchItem = {
+    title: "Show.S01E02.1080p",
+    guid: "g1",
+    attr: [{ "@attributes": { name: "hydraIndexerName", value: "Geek" } }],
+  };
+
+  it("collects every language attr, trimmed, skipping empty values", () => {
+    const r = toHydraRow(
+      {
+        ...base,
+        attr: [
+          ...(base.attr ?? []),
+          { "@attributes": { name: "language", value: " English " } },
+          { attributes: { name: "language", value: "" } },
+          { attributes: { name: "language", value: "German" } },
+        ],
+      },
+      NOW,
+    );
+    expect(r.language).toEqual(["English", "German"]);
+  });
+
+  it("adds no optional keys when the attrs are missing", () => {
+    const r = toHydraRow(base, NOW);
+    expect("language" in r).toBe(false);
+    expect("showtitle" in r).toBe(false);
+    expect("season" in r).toBe(false);
+    expect("episode" in r).toBe(false);
+  });
+
+  it("reads showtitle, season and episode", () => {
+    const r = toHydraRow(
+      {
+        ...base,
+        attr: [
+          ...(base.attr ?? []),
+          { attributes: { name: "showtitle", value: "Show" } },
+          { attributes: { name: "season", value: "S01" } },
+          { "@attributes": { name: "episode", value: 2 } },
+        ],
+      },
+      NOW,
+    );
+    expect(r.showtitle).toBe("Show");
+    expect(r.season).toBe("S01");
+    expect(r.episode).toBe("2");
+  });
+});
+
+describe("sortHydraRows category and details", () => {
+  const ids = (rows: HydraRow[]): string[] => rows.map((r) => r.id);
+
+  it("sorts by category case-insensitively, missing last", () => {
+    const rows = [
+      row({ id: "none" }),
+      row({ id: "tv", category: "tv HD" }),
+      row({ id: "movies", category: "Movies HD" }),
+    ];
+    expect(ids(sortHydraRows(rows, { key: "category", descending: false }))).toEqual([
+      "movies",
+      "tv",
+      "none",
+    ]);
+    expect(ids(sortHydraRows(rows, { key: "category", descending: true }))).toEqual([
+      "tv",
+      "movies",
+      "none",
+    ]);
+  });
+
+  it("sorts by details with seeders over grabs, missing last", () => {
+    const rows = [
+      row({ id: "none" }),
+      row({ id: "grabs", grabs: 50 }),
+      row({ id: "seeds", seeders: 10, grabs: 500 }),
+    ];
+    expect(ids(sortHydraRows(rows, { key: "details", descending: true }))).toEqual([
+      "grabs",
+      "seeds",
+      "none",
+    ]);
+    expect(ids(sortHydraRows(rows, { key: "details", descending: false }))).toEqual([
+      "seeds",
+      "grabs",
+      "none",
+    ]);
+  });
+});

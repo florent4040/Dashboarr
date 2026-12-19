@@ -224,8 +224,9 @@ export interface Nzbhydra2SearchArgs {
   query: string;
   // `t=search` is the generic newznab free-text search across all categories —
   // the right default for the shared ReleaseSearch box. tvsearch/movie/book
-  // only earn their keep when a media id (tvdbid/imdbid/tmdbid/…) or a
-  // season/episode is available, which that surface never has.
+  // earn their keep when a media id (tvdbid/imdbid/tmdbid/…) or a
+  // season/episode is available; the NZBHydra2 tab's media search now sends
+  // them through the id fields below.
   type?: Nzbhydra2SearchType;
   // Newznab category filter, comma-separated ids.
   cat?: string;
@@ -243,6 +244,18 @@ export interface Nzbhydra2SearchArgs {
   // indexers (IndexerForSearchSelector.checkTorznabOnlyUsedForTorrentOrInternalSearches).
   // Same newznab JSON, params and apikey on both mounts (ExternalApi).
   torrent?: boolean;
+  // Media ids, each sent only when non-empty after trim. Hydra takes imdbid
+  // with or without the "tt" prefix; it only uses it for t=movie/tvsearch.
+  imdbid?: string;
+  tmdbid?: string;
+  tvdbid?: string;
+  tvmazeid?: string;
+  // The TVRage id. Hydra's parameter is `rid`; `tvrageid` does not exist.
+  rid?: string;
+  // Integer >= 0 (season 0 = specials).
+  season?: number;
+  // Free text passed through as-is: Hydra does no range parsing of its own.
+  ep?: string;
 }
 
 /**
@@ -302,6 +315,21 @@ function requestSearch(
     q: args.query,
     limit: args.limit ?? SEARCH_LIMIT,
   };
+  // An empty query means an id-only search: send no `q` at all.
+  if (args.query === "") delete params.q;
+  for (const key of ["imdbid", "tmdbid", "tvdbid", "tvmazeid", "rid"] as const) {
+    const id = args[key]?.trim();
+    if (id) params[key] = id;
+  }
+  if (
+    args.season !== undefined &&
+    Number.isInteger(args.season) &&
+    args.season >= 0
+  ) {
+    params.season = args.season;
+  }
+  const ep = args.ep?.trim();
+  if (ep) params.ep = ep;
   if (args.cat) params.cat = args.cat;
   if (args.indexers?.length) params.indexers = args.indexers.join(",");
   if (args.offset) params.offset = args.offset;
