@@ -7,6 +7,14 @@ on:
         description: "Retirer les extensions (widgets, etc.)"
         type: boolean
         default: false
+      upstream_ref:
+        description: "latest = dernière release de Dashboarr ; sinon un tag (v1.26.0) ou une branche (main)"
+        type: string
+        default: latest
+
+# Nécessaire pour publier la Release avec le .ipa
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -14,6 +22,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
 
@@ -31,6 +41,58 @@ jobs:
             echo "Xcode_26.4.1 absent, Xcode par défaut utilisé"
           fi
           xcodebuild -version
+
+      # Fusion locale de l'amont (jamais poussée) pour toujours construire la dernière version
+      - name: Fusion de la dernière version de Dashboarr
+        env:
+          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/RenzoBeux/dashboarr.git
+          # --force : un tag du fork du même nom est remplacé par celui de l'amont
+          git fetch --tags --force upstream
+          REF="${UPSTREAM_REF:-latest}"
+          if [ "$REF" = "latest" ]; then
+            # Tags lus chez l'amont (pas ceux du fork) ; awk lit tout le flux (pas de SIGPIPE)
+            REF=$(git ls-remote --tags --refs --sort=-v:refname upstream 'refs/tags/v[0-9]*' \
+              | awk 'NR==1 { sub("^refs/tags/", "", $2); print $2 }')
+            if [ -z "$REF" ]; then
+              echo "::error::Aucun tag de release trouvé chez Dashboarr"
+              exit 1
+            fi
+          fi
+          if git rev-parse -q --verify "refs/tags/$REF^{commit}" >/dev/null; then
+            TARGET="refs/tags/$REF"
+          elif git rev-parse -q --verify "refs/remotes/upstream/$REF^{commit}" >/dev/null; then
+            TARGET="upstream/$REF"
+          else
+            echo "::error::Référence amont introuvable : $REF (ni tag ni branche de RenzoBeux/dashboarr)"
+            exit 1
+          fi
+          echo "Fusion de $TARGET"
+          if ! git merge --no-edit "$TARGET"; then
+            # Le fork ne change que la ligne version de package.json : on garde celle de l'amont
+            if git diff --name-only --diff-filter=U | grep -qx 'package.json'; then
+              git checkout --theirs -- package.json
+              git add package.json
+            fi
+            CONFLICTS=$(git diff --name-only --diff-filter=U)
+            if [ -n "$CONFLICTS" ]; then
+              echo "::error::Conflits de fusion avec $TARGET dans : $(echo $CONFLICTS)"
+              exit 1
+            fi
+            git commit --no-edit
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          echo "UPSTREAM_TARGET=$TARGET" >> "$GITHUB_ENV"
+          echo "UPSTREAM_VERSION=$VERSION" >> "$GITHUB_ENV"
+          {
+            echo "### Dashboarr fusionné"
+            echo "- Cible : \`$TARGET\`"
+            echo "- Version package.json : \`$VERSION\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - run: pnpm install --frozen-lockfile
 
@@ -79,3 +141,17 @@ jobs:
           path: Floboarr.ipa
           retention-days: 14
           if-no-files-found: error
+
+      # Téléchargement direct du .ipa (l'artifact ci-dessus reste en repli)
+      - name: Publication de la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # run_attempt : un « Re-run » garde le même run_number, le tag doit rester unique
+          gh release create "build-${{ github.run_number }}-${{ github.run_attempt }}" Floboarr.ipa \
+            --prerelease \
+            --title "Floboarr build ${{ github.run_number }}-${{ github.run_attempt }}" \
+            --notes "Dashboarr $UPSTREAM_TARGET ($UPSTREAM_VERSION)" \
+            --target "${{ github.sha }}"
