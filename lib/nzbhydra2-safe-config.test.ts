@@ -164,6 +164,7 @@ const FULL_EXPECTED: HydraSafeConfig = {
   ],
   preselectQuickFilterButtons: [],
   showIndexerGroupsSeparately: false,
+  downloaders: [{ name: "SABnzbd" }],
 };
 
 describe("parseSafeConfig", () => {
@@ -221,6 +222,7 @@ describe("parseSafeConfig", () => {
       customQuickFilterButtons: [],
       preselectQuickFilterButtons: [],
       showIndexerGroupsSeparately: false,
+      downloaders: [],
     });
   });
 

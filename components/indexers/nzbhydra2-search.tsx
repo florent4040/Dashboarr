@@ -12,6 +12,10 @@ import { Nzbhydra2SearchOptions } from "@/components/indexers/nzbhydra2-search-o
 import { Nzbhydra2SearchFiltersSheet } from "@/components/indexers/nzbhydra2-search-filters-sheet";
 import { Nzbhydra2ResultRow } from "@/components/indexers/nzbhydra2-result-row";
 import { Nzbhydra2BatchGrab } from "@/components/indexers/nzbhydra2-batch-grab";
+import {
+  Nzbhydra2DownloaderSend,
+  type HydraSendRequest,
+} from "@/components/indexers/nzbhydra2-downloader-send";
 import { Nzbhydra2GrabFlow } from "@/components/indexers/nzbhydra2-grab-flow";
 import { Nzbhydra2TorrentBatchGrab } from "@/components/indexers/nzbhydra2-torrent-batch-grab";
 import { Nzbhydra2IndexerPicker } from "@/components/indexers/nzbhydra2-indexer-picker";
@@ -51,6 +55,7 @@ import {
   type HydraRow,
   type HydraSort,
 } from "@/lib/nzbhydra2-search-filters";
+import { hydraResultId } from "@/lib/nzbhydra2-downloader";
 import { hydraColorCss } from "@/lib/nzbhydra2-safe-config";
 import {
   eligibleIndexers,
@@ -384,6 +389,12 @@ export function Nzbhydra2Search({
   const [batchUsenet, setBatchUsenet] = useState<HydraRow[] | null>(null);
   const [batchTorrent, setBatchTorrent] = useState<HydraRow[] | null>(null);
   const [pendingGrab, setPendingGrab] = useState<UnifiedRelease | null>(null);
+  // Hydra category of the row behind pendingGrab (UnifiedRelease has none).
+  const [grabCategory, setGrabCategory] = useState<string | undefined>(undefined);
+  const [quickSend, setQuickSend] = useState<{
+    key: string;
+    request: HydraSendRequest;
+  } | null>(null);
 
   const { clear } = select;
   const exitSelection = useCallback(() => {
@@ -490,12 +501,8 @@ export function Nzbhydra2Search({
     }
   };
 
-  const handlePress = (row: HydraRow) => {
-    if (selecting) {
-      lightHaptic();
-      select.toggle(row);
-      return;
-    }
+  const openGrab = (row: HydraRow) => {
+    setGrabCategory(row.category);
     const item = itemByRow.get(row);
     setPendingGrab(
       item
@@ -513,6 +520,31 @@ export function Nzbhydra2Search({
             leechers: row.leechers,
           },
     );
+  };
+
+  const handlePress = (row: HydraRow) => {
+    if (selecting) {
+      lightHaptic();
+      select.toggle(row);
+      return;
+    }
+    openGrab(row);
+  };
+
+  // One tap like the web UI when the destination is obvious, else the sheet.
+  const handleSend = (row: HydraRow) => {
+    if (quickSend) return;
+    lightHaptic();
+    const id = row.torrent ? undefined : hydraResultId(row.downloadUrl);
+    const downloader = cfg?.downloaders.length === 1 ? cfg.downloaders[0] : undefined;
+    if (id !== undefined && downloader) {
+      setQuickSend({
+        key: rowKey(row),
+        request: { downloader, items: [{ id, category: row.category }] },
+      });
+    } else {
+      openGrab(row);
+    }
   };
 
   const handleLongPress = (row: HydraRow) => {
@@ -641,6 +673,8 @@ export function Nzbhydra2Search({
         showCategory={display.showCategory}
         showDetails={display.showDetails}
         showInfoLink
+        onSend={() => handleSend(row)}
+        sending={quickSend?.key === rowKey(row)}
       />
     );
   };
@@ -924,7 +958,12 @@ export function Nzbhydra2Search({
 
       <Nzbhydra2GrabFlow
         release={pendingGrab?.protocol === "torrent" ? null : pendingGrab}
+        category={grabCategory}
         onClose={() => setPendingGrab(null)}
+      />
+      <Nzbhydra2DownloaderSend
+        request={quickSend?.request ?? null}
+        onDone={() => setQuickSend(null)}
       />
       <JackettGrabFlow
         release={pendingGrab?.protocol === "torrent" ? pendingGrab : null}

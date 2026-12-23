@@ -3,7 +3,13 @@
 jest.mock("@/lib/http-client", () => ({ serviceRequest: jest.fn() }));
 
 import { serviceRequest } from "@/lib/http-client";
-import { getAutocomplete, getSafeConfig } from "@/services/nzbhydra2-internal-api";
+import {
+  getAutocomplete,
+  getHydraDownloaderCategories,
+  getHydraNzb,
+  getSafeConfig,
+  sendToHydraDownloader,
+} from "@/services/nzbhydra2-internal-api";
 
 const mockRequest = serviceRequest as jest.Mock;
 
@@ -139,4 +145,101 @@ describe("getAutocomplete", () => {
     mockRequest.mockRejectedValueOnce(new Error("401"));
     await expect(getAutocomplete("movie", "dune")).rejects.toThrow("401");
   });
+});
+
+function httpError(status: number, name = "HttpError"): Error {
+  return Object.assign(new Error(`HTTP ${status}`), { status, name });
+}
+
+describe("getHydraDownloaderCategories", () => {
+  it("encodes the downloader name and keeps usable categories", async () => {
+    mockRequest.mockResolvedValueOnce(["movies", "", null, "tv"]);
+    await expect(getHydraDownloaderCategories("My SAB/1", "inst-1")).resolves.toEqual([
+      "movies",
+      "tv",
+    ]);
+    expect(call().path).toBe("/internalapi/downloader/My%20SAB%2F1/categories");
+    expect(call().options.instanceId).toBe("inst-1");
+  });
+
+  it("throws on an unexpected body", async () => {
+    mockRequest.mockResolvedValueOnce({ error: "x" });
+    await expect(getHydraDownloaderCategories("S")).rejects.toThrow("Unexpected answer");
+  });
+
+  it("explains a refused login", async () => {
+    mockRequest.mockRejectedValueOnce(httpError(401));
+    await expect(getHydraDownloaderCategories("S")).rejects.toThrow("requires a login");
+  });
+});
+
+describe("sendToHydraDownloader", () => {
+  const ITEMS = [{ id: "-4567890123456789012", category: "TV HD" }];
+
+  it("puts the request with the same CSRF token in the cookie and the header", async () => {
+    mockRequest.mockResolvedValueOnce({ successful: true, message: null, addedIds: [1] });
+    await expect(
+      sendToHydraDownloader({ name: "SABnzbd" }, ITEMS, "tv", "inst-1"),
+    ).resolves.toEqual({ successful: true, added: 1 });
+    const { path, options } = call();
+    expect(path).toBe("/internalapi/downloader/addNzbs");
+    expect(options.method).toBe("PUT");
+    expect(options.credentials).toBe("omit");
+    expect(options.timeout).toBe(120_000);
+    expect(options.instanceId).toBe("inst-1");
+    const token = options.headers["X-XSRF-TOKEN"];
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    expect(options.headers.Cookie).toBe(`HYDRA-XSRF-TOKEN=${token}`);
+    expect(JSON.parse(options.body)).toEqual({
+      downloaderName: "SABnzbd",
+      category: "tv",
+      searchResults: [
+        {
+          searchResultId: "-4567890123456789012",
+          originalCategory: "N/A",
+          mappedCategory: "TV HD",
+        },
+      ],
+    });
+  });
+
+  it.each([401, 403])("explains a %i", async (status) => {
+    mockRequest.mockRejectedValueOnce(httpError(status));
+    await expect(sendToHydraDownloader({ name: "S" }, ITEMS, null)).rejects.toThrow(
+      "requires a login",
+    );
+  });
+
+  it("lets other errors through, an auth proxy's 401 included", async () => {
+    const proxy = httpError(401, "AuthProxyResponseError");
+    mockRequest.mockRejectedValueOnce(proxy);
+    await expect(sendToHydraDownloader({ name: "S" }, ITEMS, null)).rejects.toBe(proxy);
+    const gateway = httpError(502);
+    mockRequest.mockRejectedValueOnce(gateway);
+    await expect(sendToHydraDownloader({ name: "S" }, ITEMS, null)).rejects.toBe(gateway);
+  });
+
+  it("throws on an unexpected body", async () => {
+    await expect(sendToHydraDownloader({ name: "S" }, ITEMS, null)).rejects.toThrow(
+      "Unexpected answer from NZBHydra2",
+    );
+  });
+});
+
+describe("getHydraNzb", () => {
+  it("returns the NZB text", async () => {
+    const nzb = '<?xml version="1.0"?><nzb xmlns="x"></nzb>';
+    mockRequest.mockResolvedValueOnce(nzb);
+    await expect(getHydraNzb("123", "inst-1")).resolves.toBe(nzb);
+    expect(call().path).toBe("/getnzb/api/123");
+    expect(call().options.instanceId).toBe("inst-1");
+  });
+
+  it.each([['<error code="300" description="gone"/>'], [undefined], [{ a: 1 }]])(
+    "throws on %p",
+    async (body) => {
+      mockRequest.mockResolvedValueOnce(body);
+      await expect(getHydraNzb("123")).rejects.toThrow("did not return an NZB");
+    },
+  );
 });

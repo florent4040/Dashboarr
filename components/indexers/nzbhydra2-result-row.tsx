@@ -1,5 +1,5 @@
-import { View, Text, Pressable, Linking } from "react-native";
-import { CheckCircle2, ChevronDown, ChevronUp, Circle, Info } from "lucide-react-native";
+import { ActivityIndicator, View, Text, Pressable, Linking } from "react-native";
+import { CheckCircle2, ChevronDown, ChevronUp, Circle, Download, Info } from "lucide-react-native";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Icon } from "@/components/ui/icon";
@@ -37,6 +37,8 @@ export function Nzbhydra2ResultRow({
   showCategory = true,
   showDetails = true,
   showInfoLink = false,
+  onSend,
+  sending = false,
 }: {
   row: HydraRow;
   group?: HydraGroup;
@@ -59,6 +61,9 @@ export function Nzbhydra2ResultRow({
   showDetails?: boolean;
   /** Info icon opening the indexer's details page (http(s) only). */
   showInfoLink?: boolean;
+  /** Send button at the right of the title, hidden while selecting. */
+  onSend?: () => void;
+  sending?: boolean;
 }) {
   const tc = useThemeColor();
   const age = ageLabel(row);
@@ -76,6 +81,7 @@ export function Nzbhydra2ResultRow({
     showInfoLink && row.infoUrl !== undefined && HTTP_URL.test(row.infoUrl)
       ? row.infoUrl
       : undefined;
+  const showSend = onSend !== undefined && !selecting;
   const groupCount = group && group.count > 1 ? group.count : undefined;
 
   return (
@@ -96,24 +102,43 @@ export function Nzbhydra2ResultRow({
           </View>
         )}
         <View className="flex-1 min-w-0">
-          {infoUrl === undefined ? (
+          {infoUrl === undefined && !showSend ? (
             <Text className="text-zinc-200 text-sm" numberOfLines={compact ? 1 : 2}>
               {row.title}
             </Text>
           ) : (
-            <View className="flex-row items-start gap-2">
+            <View className="flex-row items-start gap-4">
               <Text className="text-zinc-200 text-sm flex-1 min-w-0" numberOfLines={compact ? 1 : 2}>
                 {row.title}
               </Text>
-              <Pressable
-                onPress={() => void Linking.openURL(infoUrl).catch(() => undefined)}
-                hitSlop={10}
-                accessibilityRole="link"
-                accessibilityLabel="Open details page"
-                className="active:opacity-60"
-              >
-                <Icon icon={Info} size={16} color="#a1a1aa" />
-              </Pressable>
+              {infoUrl !== undefined && (
+                <Pressable
+                  onPress={() => void Linking.openURL(infoUrl).catch(() => undefined)}
+                  hitSlop={8}
+                  accessibilityRole="link"
+                  accessibilityLabel="Open details page"
+                  className="active:opacity-60"
+                >
+                  <Icon icon={Info} size={16} color="#a1a1aa" />
+                </Pressable>
+              )}
+              {/* Never disabled: a disabled Pressable lets the tap reach the card. */}
+              {showSend && (
+                <Pressable
+                  onPress={onSend}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Send"
+                  accessibilityState={{ busy: sending }}
+                  className="active:opacity-60"
+                >
+                  {sending ? (
+                    <ActivityIndicator size="small" color={tc("#a1a1aa")} />
+                  ) : (
+                    <Icon icon={Download} size={18} color="#a1a1aa" />
+                  )}
+                </Pressable>
+              )}
             </View>
           )}
           {/* Yoga: exactly one flex-1 min-w-0 child per meta row (see ReleaseCard, #314). */}

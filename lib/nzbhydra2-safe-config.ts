@@ -17,6 +17,8 @@
  *   and counts as usenet.
  */
 
+import { parseHydraDownloaders, type HydraDownloader } from "@/lib/nzbhydra2-downloader";
+
 export type HydraProtocol = "usenet" | "torrent";
 
 export interface HydraSafeCategory {
@@ -52,6 +54,8 @@ export interface HydraSafeConfig {
   customQuickFilterButtons: string[];
   preselectQuickFilterButtons: string[];
   showIndexerGroupsSeparately: boolean;
+  /** Enabled downloaders configured in Hydra. */
+  downloaders: HydraDownloader[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -181,6 +185,7 @@ export function parseSafeConfig(raw: unknown): HydraSafeConfig | undefined {
       raw.showIndexerGroupsSeparately,
       false,
     ),
+    downloaders: parseHydraDownloaders(raw.downloading),
   };
 }
 
